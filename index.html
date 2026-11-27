@@ -380,20 +380,30 @@ table.mieten td.mname, table.mieten thead th:first-child, table.mieten tr.total 
 .sz-meta b{color:var(--text); font-weight:500;}
 .sz-tools{display:flex; gap:8px; flex-wrap:wrap; margin:-6px 0 22px;}
 
-.sz-summary{border:1px solid var(--rot); padding:16px 18px; margin-bottom:28px;}
+.sz-block{margin-bottom:28px;}
+.sz-label{font-family:'DM Mono',monospace; font-size:11.5px; letter-spacing:.08em; text-transform:uppercase; color:var(--text-tertiary); margin-bottom:10px; padding-bottom:6px; border-bottom:1px solid var(--divide);}
+.sz-agenda ol{list-style:none; margin:0; padding:0;}
+.sz-agenda > ol > li{display:flex; gap:12px; padding:5px 0; font-size:14.5px; line-height:1.45;}
+.sz-agenda .nr{font-family:'DM Mono',monospace; font-size:12.5px; color:var(--rot); min-width:46px; padding-top:2px;}
+.sz-agenda .tt{flex:1; font-weight:500;}
+.sz-agenda ul{list-style:none; margin:4px 0 2px; padding:0; font-weight:400; color:var(--text-secondary); font-size:13.5px;}
+.sz-agenda ul li{padding:2px 0;}
+.sz-agenda .snr{display:inline-block; min-width:22px; font-family:'DM Mono',monospace; font-size:12px; color:var(--text-tertiary);}
+.sz-summary{border:1px solid var(--rot); padding:16px 18px;}
+.sz-summary .dt{font-size:12.5px; white-space:nowrap;}
+.sz-sgrp + .sz-sgrp{margin-top:16px;}
 .sz-summary h3{font-size:12px; font-weight:600; letter-spacing:.07em; text-transform:uppercase; color:var(--rot); margin:0 0 8px;}
-.sz-summary h3:not(:first-child){margin-top:16px;}
 .sz-summary ul{margin:0; padding:0; list-style:none;}
 .sz-summary li{padding:4px 0; font-size:14px; display:flex; gap:10px; align-items:baseline; flex-wrap:wrap;}
 .sz-summary li > span:not(.ref):not(.mono):not(.sz-who){flex:1; min-width:0;}
-.sz-summary li .ref{font-family:'DM Mono',monospace; font-size:11.5px; color:var(--text-tertiary); min-width:30px;}
+.sz-summary li .ref{font-family:'DM Mono',monospace; font-size:11.5px; color:var(--text-tertiary); min-width:52px;}
 
 .sz-top{padding-top:20px; margin-top:20px; border-top:1px solid var(--divide-strong);}
-.sz-top:first-of-type{border-top:none; margin-top:0;}
-.sz-top > h2{display:flex; gap:12px; align-items:baseline; font-size:15px; font-weight:600; letter-spacing:.03em; text-transform:uppercase; margin:0 0 12px; color:#fff;}
-.sz-top > h2 .nr{font-family:'DM Mono',monospace; font-size:12.5px; color:var(--rot); font-weight:500; min-width:46px;}
+.sz-protokoll .sz-top:first-of-type{border-top:none; margin-top:0; padding-top:4px;}
+.sz-top h2{display:flex; gap:12px; align-items:baseline; font-size:15px; font-weight:600; letter-spacing:.03em; text-transform:uppercase; margin:0 0 12px; color:#fff;}
+.sz-top h2 .nr{font-family:'DM Mono',monospace; font-size:12.5px; color:var(--rot); font-weight:500; min-width:46px;}
 .sz-body{padding-left:58px;}
-@media(max-width:640px){ .sz-body{padding-left:0;} .sz-top > h2 .nr{min-width:0;} }
+@media(max-width:640px){ .sz-body{padding-left:0;} .sz-top h2 .nr{min-width:0;} }
 .sz-body h4{font-size:12px; font-weight:600; letter-spacing:.07em; text-transform:uppercase; color:var(--text-secondary); margin:18px 0 6px;}
 .sz-body h4:first-child{margin-top:0;}
 .sz-p{margin:0 0 8px; font-size:14.5px; line-height:1.55;}
@@ -485,11 +495,38 @@ tr.clickable{cursor:pointer;}
 @media print{
   .sz-list, .sz-tools{display:none !important;}
   .sz-layout{display:block !important;}
-  .sz-doc{border:none; padding:0;}
-  .sz-top > h2{color:#111;}
-  .sz-voice .n, .sz-who b, .sz-p a{color:#111;}
-  .sz-tag{background:none !important;}
+  .sz-doc{border:none; padding:0; font-size:10pt; line-height:1.45;}
+  .sz-doc .kick{color:#555;}
+  .sz-doc h1{font-size:17pt; color:#111; margin:1mm 0 4mm;}
+  .sz-meta{margin-bottom:6mm; font-size:9.5pt;}
+  .sz-meta b{color:#111;}
+  .sz-block{margin-bottom:7mm;}
+  .sz-label{color:#666; border-bottom-color:#bbb; break-after:avoid; page-break-after:avoid;}
+  .sz-agenda{break-inside:avoid; page-break-inside:avoid;}
+  .sz-agenda > ol > li{font-size:10pt; padding:1mm 0;}
+  .sz-agenda .nr{color:#111;}
+  .sz-summary{border:1px solid #999; padding:4mm 5mm;}
+  .sz-summary h3{color:#111; break-after:avoid; page-break-after:avoid;}
+  .sz-summary li{font-size:9.5pt; padding:.6mm 0; break-inside:avoid;}
+  .sz-top{border-top:1px solid #bbb; padding-top:4mm; margin-top:5mm;}
+  .sz-top h2{color:#111; font-size:11pt;}
+  .sz-top h2 .nr{color:#111;}
+  .sz-body{padding-left:13mm;}
+  .sz-keep, .sz-tag, .sz-voice, .sz-p, .sz-summary li, .sz-tbl tr, .sz-agenda li{break-inside:avoid; page-break-inside:avoid;}
+  .sz-body h4{break-after:avoid; page-break-after:avoid; color:#333;}
+  .sz-p, .sz-tag .txt{orphans:3; widows:3;}
+  .sz-p{font-size:10pt; margin-bottom:2mm;}
+  .sz-tag{padding:1.5mm 3mm; margin:2mm 0; font-size:10pt; border-left-width:2px;}
+  .sz-tag.frist{border-left-color:#c4000b;}
+  .sz-tag.frist .lab{background:none; color:#c4000b; border-color:#c4000b;}
+  .sz-tag.beschluss{border-left-color:#111;}
   .sz-tag .lab, .sz-tag.aufgabe .lab{color:#111;}
+  .sz-tag{background:none !important;}
+  .sz-hint{color:#8a5a00; border-left-color:#8a5a00;}
+  .sz-voice .n, .sz-who b, .sz-p a{color:#111;}
+  .sz-tbl thead{display:table-header-group;}
+  .sz-tbl table td, .sz-tbl table th{font-size:9.5pt; padding:1.2mm 2mm !important;}
+  .sz-tbl{margin:2mm 0 3mm;}
   :root{ --bg:#fff; --text:#111; --text-secondary:#555; --text-tertiary:#888; --divide:#ddd; --divide-strong:#999; --surface2:#f4f4f4; }
   @page{size:A4; margin:14mm 12mm;}
   html, body{background:#fff !important; color:#111; font-size:11px;}
@@ -1114,19 +1151,52 @@ function szPunkt(p){
   }
   return `<div class="sz-p${p.klein?' klein':''}">${szText(p)}${szSub(p)}${szHint(p)}</div>`;
 }
+// Nummerierte Zwischenüberschriften („6. an-arche“) gelten als Unterpunkte der Tagesordnung
+const SZ_SUBNR = /^(\d+)\.\s*(.+)$/;
+function szItems(s){
+  const out = [];
+  s.tops.forEach(t=>{ let sub = ''; (t.punkte||[]).forEach(p=>{
+    if(p.h){ const m = String(p.h).match(SZ_SUBNR); sub = m ? m[1] : ''; return; }
+    out.push(Object.assign({ top:t.nr, sub }, p));
+  }); });
+  return out;
+}
+function szRef(p){ const base = szTopLabel(p.top); return p.sub && /^\d+$/.test(String(p.top)) ? `${base}.${p.sub}` : base; }
+function szAgenda(s){
+  if(!s.tops.length) return '';
+  return `<section class="sz-block sz-agenda"><div class="sz-label">Tagesordnung</div><ol>${s.tops.map(t=>{
+    const subs = (t.punkte||[]).filter(p=>p.h && SZ_SUBNR.test(p.h)).map(p=>p.h.match(SZ_SUBNR));
+    return `<li><span class="nr">${esc(szTopLabel(t.nr))}</span><span class="tt">${esc(t.titel)}${subs.length?`<ul>${subs.map(m=>`<li><span class="snr">${esc(m[1])}.</span>${esc(m[2])}</li>`).join('')}</ul>`:''}</span></li>`;
+  }).join('')}</ol></section>`;
+}
 function szSummary(s){
-  const pick = art => s.tops.flatMap(t=>(t.punkte||[]).filter(p=>p.art===art).map(p=>Object.assign({ top:t.nr }, p)));
+  const items = szItems(s), pick = art => items.filter(p=>p.art===art);
   const bes = pick('beschluss'), auf = pick('aufgabe').filter(p=>!p.erledigt), ter = pick('termin'), fr = pick('frist');
-  const hin = s.tops.flatMap(t=>(t.punkte||[]).filter(p=>p.hinweis));
+  const hin = items.filter(p=>p.hinweis);
   if(!bes.length && !auf.length && !ter.length && !fr.length) return '';
-  const ref = n => `<span class="ref">${esc(szTopLabel(n))}</span>`;
-  return `<div class="sz-summary">
-    ${fr.length?`<h3>Fristen</h3><ul>${fr.map(p=>`<li>${ref(p.top)}<span class="mono" style="font-size:12.5px">${esc(deDate(toISO(p.datum||'')))}</span><span>${esc(p.t)}</span></li>`).join('')}</ul>`:''}
-    ${bes.length?`<h3>Beschlüsse</h3><ul>${bes.map(p=>`<li>${ref(p.top)}<span>${esc(p.t)}</span></li>`).join('')}</ul>`:''}
-    ${auf.length?`<h3>Aufgaben · ${auf.length}</h3><ul>${auf.map(p=>`<li>${ref(p.top)}<span>${esc(p.t)}</span>${szWho(p)}</li>`).join('')}</ul>`:''}
-    ${ter.length?`<h3>Termine</h3><ul>${ter.map(p=>`<li>${ref(p.top)}<span class="mono" style="font-size:12.5px">${esc(p.wann||'')}</span><span>${esc(p.t)}</span></li>`).join('')}</ul>`:''}
-    ${hin.length?`<h3 style="color:var(--orange)">Zu prüfen</h3><ul><li><span>${hin.length===1?'Eine Stelle ist':hin.length+' Stellen sind'} unklar und unten orange markiert.</span></li></ul>`:''}
-  </div>`;
+  const ref = p => `<span class="ref">${esc(szRef(p))}</span>`;
+  const grp = (title, list, row, style) => list.length ? `<div class="sz-sgrp"><h3${style?` style="${style}"`:''}>${title}</h3><ul>${list.map(row).join('')}</ul></div>` : '';
+  return `<section class="sz-block"><div class="sz-label">Zusammenfassung</div><div class="sz-summary">
+    ${grp('Fristen', fr, p=>`<li>${ref(p)}<span class="mono dt">${esc(deDate(toISO(p.datum||'')))}</span><span>${esc(p.t)}</span>${szWho(p)}</li>`)}
+    ${grp('Beschlüsse', bes, p=>`<li>${ref(p)}<span>${esc(p.t)}</span></li>`)}
+    ${grp(`Aufgaben · ${auf.length}`, auf, p=>`<li>${ref(p)}<span>${esc(p.t)}</span>${szWho(p)}</li>`)}
+    ${grp('Termine', ter, p=>`<li>${ref(p)}<span class="mono dt">${esc(p.wann||'')}</span><span>${esc(p.t)}</span></li>`)}
+    ${hin.length?`<div class="sz-sgrp"><h3 style="color:var(--orange)">Zu prüfen</h3><ul><li><span>${hin.length===1?'Eine Stelle ist':hin.length+' Stellen sind'} unklar und im Protokoll orange markiert.</span></li></ul></div>`:''}
+  </div></section>`;
+}
+// Überschriften nie allein am Seitenende: Überschrift + nächsten Punkt zusammenfassen
+function szBody(t){
+  const parts = (t.punkte||[]).map(szPunkt), out = [];
+  for(let i=0;i<parts.length;i++){
+    if((t.punkte[i]||{}).h && i+1<parts.length){ out.push(`<div class="sz-keep">${parts[i]}${parts[i+1]}</div>`); i++; }
+    else out.push(parts[i]);
+  }
+  return out;
+}
+function szTop(t){
+  const b = szBody(t);
+  const head = `<h2><span class="nr">${esc(szTopLabel(t.nr))}</span><span>${esc(t.titel)}</span></h2>`;
+  return `<section class="sz-top"><div class="sz-keep">${head}<div class="sz-body">${b[0]||''}</div></div><div class="sz-body">${b.slice(1).join('')}</div></section>`;
 }
 function szMatches(s, q){
   if(!q) return true;
@@ -1201,7 +1271,8 @@ async function syncProtokollTodos(){
     const known = new Set(String(s.raw.todosUebernommen||'').split(',').map(x=>x.trim()).filter(Boolean));
     const alt = !s.todosVersion && s.datum < grenze;
     let changed = false;
-    s.tops.forEach(t=>(t.punkte||[]).forEach(p=>{
+    s.tops.forEach(t=>{ let subNr = '', subTitel = ''; (t.punkte||[]).forEach(p=>{
+      if(p.h){ const m = String(p.h).match(SZ_SUBNR); subNr = m ? m[1] : ''; subTitel = m ? m[2] : ''; return; }
       if(p.art!=='aufgabe') return;
       if(!p.id){ p.id = uid().slice(0,8); changed = true; }
       if(known.has(p.id)) return;
@@ -1213,9 +1284,10 @@ async function syncProtokollTodos(){
       if(dup) return;
       const person = szPerson(p.wer);
       const faellig = szBisISO(p.bis, s.datum);
-      const notiz = [ `${szTopLabel(t.nr)}: ${t.titel}`, (p.wer && !person) ? 'wer: '+p.wer : '', (p.bis && !faellig) ? 'bis '+p.bis : '' ].filter(Boolean).join(' · ');
+      const ort = subNr && /^\d+$/.test(String(t.nr)) ? `${szTopLabel(t.nr)}.${subNr}: ${subTitel}` : `${szTopLabel(t.nr)}: ${t.titel}`;
+      const notiz = [ ort, (p.wer && !person) ? 'wer: '+p.wer : '', (p.bis && !faellig) ? 'bis '+p.bis : '' ].filter(Boolean).join(' · ');
       newT.push({ id:uid(), titel, notiz, person, faellig, projektId:'', erledigt:false, erledigtAm:'', erledigtVon:'', erstelltAm: nowStamp(), erstelltVon:'automatisch', quelle:key });
-    }));
+    }); });
     const row = Object.assign({}, s.raw, { datum:s.datum, beginn:s.beginn, ende:s.ende, todosVersion:s.version, todosUebernommen:[...known].join(',') });
     if(changed) row.inhalt = JSON.stringify({ tops:s.tops });
     updS.push(row);
@@ -1262,8 +1334,11 @@ function renderProtokolle(){
         ${src?`<button class="btn ghost small" data-action="sitzung-src" data-url="${escAttr(src)}">Original im Sheet</button>`:''}
         <button class="btn ghost small" data-action="sitzung-reload" title="Neu laden">↻</button>
       </div>
+      ${szAgenda(s)}
       ${szSummary(s)}
-      ${s.tops.map(t=>`<section class="sz-top"><h2><span class="nr">${esc(szTopLabel(t.nr))}</span><span>${esc(t.titel)}</span></h2><div class="sz-body">${(t.punkte||[]).map(szPunkt).join('')}</div></section>`).join('')}
+      <section class="sz-block sz-protokoll"><div class="sz-label">Protokoll</div>
+      ${s.tops.map(szTop).join('')}
+      </section>
     </article>
   </div>`;
 }
