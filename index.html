@@ -455,6 +455,13 @@ tr.clickable{cursor:pointer;}
 @media (hover:hover){ .frist:hover .frist-txt{color:var(--hellrot);} }
 @media(max-width:520px){ .frist{grid-template-columns:1fr; gap:4px;} .frist-date .d, .frist-date .n{display:inline; margin-right:8px;} }
 .sz-tag.frist{background:var(--blue-bg); border-left:3px solid var(--rot);}
+.sz-tag.umfrage{background:var(--surface2); border-left:3px solid #2aabee;}
+.sz-tag.umfrage .lab{color:#2aabee;}
+.sz-opts{margin:6px 0 2px; padding-left:18px; color:var(--text-secondary); font-size:14px;}
+.sz-flags{display:block; font-size:12px; color:var(--text-tertiary); margin-top:2px;}
+.sz-ustat{display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:8px; font-size:12.5px; color:var(--text-secondary);}
+.sz-ustat.ok{color:#7fd1a0;} .sz-ustat.err{color:var(--orange);}
+.sze-pt.art-umfrage{border-left-color:#2aabee;}
 .sz-tag.frist .lab{color:#fff; background:var(--rot); border-color:var(--rot);}
 /* To-do aus Protokoll */
 .todo-auto{font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--text-tertiary); border:1px dashed var(--divide-strong); padding:0 6px;}
@@ -580,6 +587,7 @@ const SHEET_DEFS = {
   Stammdaten: ['schluessel','wert'],
   Protokoll:  ['zeit','nutzer','aktion','id','vorher','nachher'],
   // Sitzungsprotokolle in bereinigter Form. Werden automatisch aus „_ Protokolle und Aufgaben“ übertragen.
+  Umfragen:   ['id','key','sitzungId','frage','optionen','status','gesendetAm','gesendetVon','messageId','fehler'],
   Sitzungen:  ['id','datum','titel','beginn','ende','anwesend','protokollant','inhalt','quelleTab','aktualisiertAm','version','todosVersion','todosUebernommen','bearbeitetAm','bearbeitetVon'],
 };
 // Alte Tabs (bis Okt. 2026). Werden nur noch gelesen – für die einmalige Übernahme ins Journal.
@@ -919,12 +927,13 @@ function normJournal(r){
 
 async function refresh(){
   const legacyPresent = LEGACY_SHEETS.filter(n=>sheetIdCache[n] !== undefined);
-  const [journal, projekte, konten, mitglieder, stamm, vermerke, todos, sitzungen, ...legacy] = await Promise.all([
-    readSheet('Journal'), readSheet('Projekte'), readSheet('Konten'), readSheet('Mitglieder'), readSheet('Stammdaten'), readSheet('Mietvermerke'), readSheet('Todos'), readSheet('Sitzungen').catch(()=>[]),
+  const [journal, projekte, konten, mitglieder, stamm, vermerke, todos, sitzungen, umfragen, ...legacy] = await Promise.all([
+    readSheet('Journal'), readSheet('Projekte'), readSheet('Konten'), readSheet('Mitglieder'), readSheet('Stammdaten'), readSheet('Mietvermerke'), readSheet('Todos'), readSheet('Sitzungen').catch(()=>[]), readSheet('Umfragen').catch(()=>[]),
     ...legacyPresent.map(n=>readSheet(n)),
   ]);
   state.journal = journal.map(normJournal);
   state.todos = (todos||[]).map(t=>Object.assign(t, { id:String(t.id), titel:String(t.titel||''), notiz:String(t.notiz||''), person:String(t.person||''), faellig: toISO(t.faellig), projektId:String(t.projektId||''), erledigt: truthy(t.erledigt), erledigtAm:String(t.erledigtAm||'') })).filter(t=>t.titel);
+  state.umfragen = (umfragen||[]).map(u=>Object.assign(u, { id:String(u.id||''), key:String(u.key||''), status:String(u.status||'') })).filter(u=>u.key);
   state.sitzungen = (sitzungen||[]).map(normSitzung).filter(Boolean).sort((a,b)=>b.datum.localeCompare(a.datum));
   state.lastRefresh = Date.now();
   state.projects = {}; state.projectOrder = [];
@@ -1091,6 +1100,102 @@ function renderContent(){
   afterRender();
 }
 
+
+// ============ Telegram-Umfragen ============
+// Umfragen im Protokoll ({art:'umfrage', t:Frage, optionen:[…], mehrfach, anonym, id}) gehen automatisch
+// über den Bot in die Gruppe. Token + Chat-ID stehen in den Stammdaten (nicht im Code).
+// Tab „Umfragen“ merkt sich, was raus ist – erster Eintrag pro key gewinnt, so geht nichts doppelt raus.
+let szCtxId = '';
+const UMFRAGE_TAGE = 14;   // nur Umfragen aus Protokollen der letzten 14 Tage automatisch senden
+function tgConf(){
+  const st = state.stamm || {};
+  return { token:String(st.telegramToken||'').trim(), chat:String(st.telegramChatId||'').trim(), thread:String(st.telegramThreadId||'').trim(), auto: st.telegramAuto !== 'aus' };
+}
+function umfrageRow(sid, pid){ const k = sid+'|'+pid; return (state.umfragen||[]).find(u=>u.key===k); }
+function umfrageStatusText(sid, p){
+  const u = p.id ? umfrageRow(sid, p.id) : null;
+  if(u && u.status==='gesendet') return 'gesendet '+deDate(String(u.gesendetAm).slice(0,10));
+  if(u && u.status==='fehler') return 'Fehler beim Senden';
+  if(u) return 'wird gesendet …';
+  return tgConf().token ? 'noch nicht gesendet' : 'kein Bot eingerichtet';
+}
+function umfrageStatusHtml(sid, p){
+  const u = p.id ? umfrageRow(sid, p.id) : null;
+  const btn = label => p.id ? ` <button type="button" class="btn ghost small" data-action="umfrage-senden" data-sid="${escAttr(sid)}" data-pid="${escAttr(p.id)}">${label}</button>` : '';
+  if(u && u.status==='gesendet') return `<span class="sz-ustat ok">In Telegram gesendet · ${esc(deDate(String(u.gesendetAm).slice(0,10)))}${u.gesendetVon?' · '+esc(String(u.gesendetVon).split('@')[0]):''}</span>`;
+  if(u && u.status==='fehler') return `<span class="sz-ustat err">Telegram hat abgelehnt: ${esc(u.fehler||'?')}${btn('Erneut senden')}</span>`;
+  if(u) return `<span class="sz-ustat">Wird gerade gesendet … (hängt das? dann${btn('erneut senden')})</span>`;
+  if(!tgConf().token) return `<span class="sz-ustat">Wird automatisch gesendet, sobald in den Einstellungen ein Telegram-Bot hinterlegt ist.</span>`;
+  return `<span class="sz-ustat">Noch nicht gesendet.${btn('Jetzt senden')}</span>`;
+}
+async function tgSendPoll(p){
+  const c = tgConf();
+  const opts = (p.optionen||[]).map(o=>String(o).trim()).filter(Boolean).slice(0,10);
+  if(opts.length < 2) throw new Error('Weniger als 2 Antworten');
+  const f = new FormData();
+  f.append('chat_id', c.chat);
+  if(c.thread) f.append('message_thread_id', c.thread);
+  f.append('question', String(p.t||'').slice(0,300));
+  f.append('options', JSON.stringify(opts.map(o=>({ text:o.slice(0,100) }))));
+  f.append('is_anonymous', p.anonym ? 'true' : 'false');
+  if(p.mehrfach) f.append('allows_multiple_answers', 'true');
+  const r = await fetch(`https://api.telegram.org/bot${encodeURIComponent(c.token)}/sendPoll`, { method:'POST', body:f });
+  const j = await r.json().catch(()=>({ ok:false, description:'HTTP '+r.status }));
+  if(!j.ok) throw new Error(j.description || ('HTTP '+r.status));
+  return String(j.result && j.result.message_id || '');
+}
+// Reservieren → nachlesen → nur senden, wenn unser Eintrag der erste ist
+async function umfrageSenden(s, p, vorhandene){
+  const key = s.id+'|'+p.id;
+  let row = vorhandene;
+  if(!row){
+    row = { id:uid(), key, sitzungId:s.id, frage:String(p.t||''), optionen:JSON.stringify(p.optionen||[]), status:'reserviert', gesendetAm:'', gesendetVon:me(), messageId:'', fehler:'' };
+    await appendRows('Umfragen', [row]);
+    const alle = await readSheet('Umfragen');
+    const erste = alle.find(u=>String(u.key)===key);
+    if(erste && String(erste.id)!==row.id) return false;     // jemand anderes war schneller
+  }
+  try {
+    const mid = await tgSendPoll(p);
+    Object.assign(row, { status:'gesendet', messageId:mid, gesendetAm:nowStamp(), gesendetVon:me(), fehler:'' });
+  } catch(e){
+    Object.assign(row, { status:'fehler', fehler:String(e.message||e).slice(0,200), gesendetVon:me() });
+  }
+  await updateRows('Umfragen', [clean(row)]);
+  return true;
+}
+async function syncUmfragen(){
+  const c = tgConf();
+  if(!c.token || !c.chat || !c.auto) return false;
+  const g = new Date(); g.setDate(g.getDate()-UMFRAGE_TAGE);
+  const grenze = `${g.getFullYear()}-${pad(g.getMonth()+1)}-${pad(g.getDate())}`;
+  let any = false;
+  for(const s of state.sitzungen||[]){
+    if(s.datum < grenze) continue;
+    for(const t of s.tops) for(const p of (t.punkte||[])){
+      if(p.art!=='umfrage' || !p.id || !p.t || !Array.isArray(p.optionen) || p.optionen.length<2) continue;
+      if(umfrageRow(s.id, p.id)) continue;
+      if(await umfrageSenden(s, p)) any = true;
+    }
+  }
+  if(any) showToast('Umfrage in Telegram gesendet');
+  return any;
+}
+async function umfrageManuell(sid, pid){
+  const c = tgConf();
+  if(!c.token || !c.chat){ showToast('Erst in den Einstellungen einen Telegram-Bot hinterlegen.', 4000); return; }
+  const s = state.sitzungen.find(x=>x.id===sid); if(!s) return;
+  const p = s.tops.flatMap(t=>t.punkte||[]).find(x=>x.id===pid); if(!p) return;
+  const u = umfrageRow(sid, pid);
+  if(u && u.status==='gesendet'){ showToast('Ist schon gesendet.'); return; }
+  try {
+    await withBusy('Sendet…', async ()=>{ await umfrageSenden(s, p, u ? Object.assign({}, clean(u)) : null); await refresh(); });
+    const n = umfrageRow(sid, pid);
+    showToast(n && n.status==='gesendet' ? 'Umfrage in Telegram gesendet' : 'Telegram hat abgelehnt – Details im Protokoll', 4000);
+    renderContent();
+  } catch(e){}
+}
+
 // ============ Protokolle ============
 // Die bereinigten Fassungen liegen im Tab „Sitzungen“. Spalte „inhalt“ ist JSON:
 // { tops:[ { nr, titel, punkte:[ … ] } ] }
@@ -1141,6 +1246,11 @@ function szPunkt(p){
   if(p.art === 'termin'){
     return `<div class="sz-tag termin"><span class="lab">${esc(p.wann||'Termin')}</span><span class="txt">${esc(p.t)}${szSub(p)}${szHint(p)}</span>${szWho(p)}</div>`;
   }
+  if(p.art === 'umfrage'){
+    const opts = Array.isArray(p.optionen) ? p.optionen : [];
+    const flags = [p.mehrfach?'Mehrfachauswahl':'', p.anonym?'anonym':''].filter(Boolean).join(' · ');
+    return `<div class="sz-tag umfrage"><span class="lab">Umfrage</span><span class="txt">${esc(p.t)}${opts.length?`<ul class="sz-opts">${opts.map(o=>`<li>${esc(o)}</li>`).join('')}</ul>`:''}${flags?`<span class="sz-flags">${esc(flags)}</span>`:''}${umfrageStatusHtml(szCtxId, p)}${szHint(p)}</span></div>`;
+  }
   if(p.art === 'frist'){
     const d = toISO(p.datum||'');
     return `<div class="sz-tag frist"><span class="lab">Frist · ${esc(deDate(d)||'ohne Datum')}</span><span class="txt">${esc(p.t)}${szSub(p)}${szHint(p)}</span>${szWho(p)}</div>`;
@@ -1173,13 +1283,14 @@ function szSummary(s){
   const items = szItems(s), pick = art => items.filter(p=>p.art===art);
   const bes = pick('beschluss'), auf = pick('aufgabe').filter(p=>!p.erledigt), ter = pick('termin'), fr = pick('frist');
   const hin = items.filter(p=>p.hinweis);
-  if(!bes.length && !auf.length && !ter.length && !fr.length) return '';
+  if(!bes.length && !auf.length && !ter.length && !fr.length && !pick('umfrage').length) return '';
   const ref = p => `<span class="ref">${esc(szRef(p))}</span>`;
   const grp = (title, list, row, style) => list.length ? `<div class="sz-sgrp"><h3${style?` style="${style}"`:''}>${title}</h3><ul>${list.map(row).join('')}</ul></div>` : '';
   return `<section class="sz-block"><div class="sz-label">Zusammenfassung</div><div class="sz-summary">
     ${grp('Fristen', fr, p=>`<li>${ref(p)}<span class="mono dt">${esc(deDate(toISO(p.datum||'')))}</span><span>${esc(p.t)}</span>${szWho(p)}</li>`)}
     ${grp('Beschlüsse', bes, p=>`<li>${ref(p)}<span>${esc(p.t)}</span></li>`)}
     ${grp(`Aufgaben · ${auf.length}`, auf, p=>`<li>${ref(p)}<span>${esc(p.t)}</span>${szWho(p)}</li>`)}
+    ${grp('Umfragen', pick('umfrage'), p=>`<li>${ref(p)}<span>${esc(p.t)}</span><span class="sz-who">${esc(umfrageStatusText(s.id, p))}</span></li>`)}
     ${grp('Termine', ter, p=>`<li>${ref(p)}<span class="mono dt">${esc(p.wann||'')}</span><span>${esc(p.t)}</span></li>`)}
     ${hin.length?`<div class="sz-sgrp"><h3 style="color:var(--orange)">Zu prüfen</h3><ul><li><span>${hin.length===1?'Eine Stelle ist':hin.length+' Stellen sind'} unklar und im Protokoll orange markiert.</span></li></ul></div>`:''}
   </div></section>`;
@@ -1273,6 +1384,7 @@ async function syncProtokollTodos(){
     let changed = false;
     s.tops.forEach(t=>{ let subNr = '', subTitel = ''; (t.punkte||[]).forEach(p=>{
       if(p.h){ const m = String(p.h).match(SZ_SUBNR); subNr = m ? m[1] : ''; subTitel = m ? m[2] : ''; return; }
+      if(p.art==='umfrage'){ if(!p.id){ p.id = uid().slice(0,8); changed = true; } return; }
       if(p.art!=='aufgabe') return;
       if(!p.id){ p.id = uid().slice(0,8); changed = true; }
       if(known.has(p.id)) return;
@@ -1310,6 +1422,7 @@ function renderProtokolle(){
   let s = all.find(x=>x.id===ui.sitzung);
   if(!s || (!ui.szEdit && !list.includes(s))) s = list[0] || all[0];
   ui.sitzung = s.id;
+  szCtxId = s.id;
   const aside = `<aside class="sz-list">
       <div class="sz-search"><input type="search" id="sitzung-q" placeholder="Suchen …" value="${escAttr(ui.sitzungQ)}" autocomplete="off"></div>
       ${list.length ? list.map(x=>`<button type="button" class="sz-item ${x.id===s.id?'active':''}" data-action="sitzung-open" data-id="${escAttr(x.id)}"><div class="d">${esc(deDate(x.datum))}</div><div class="t">${esc(x.titel)}</div></button>`).join('') : '<div class="empty" style="padding:14px">Nichts gefunden.</div>'}
@@ -1344,15 +1457,16 @@ function renderProtokolle(){
 }
 
 // ---------- Bearbeiten ----------
-const SZ_ARTEN = [['text','Text'],['h','Überschrift'],['beschluss','Beschluss'],['aufgabe','Aufgabe'],['termin','Termin'],['frist','Frist (Übersicht)'],['wichtig','Wichtig'],['tabelle','Tabelle'],['stimmen','Stimmen']];
+const SZ_ARTEN = [['text','Text'],['h','Überschrift'],['beschluss','Beschluss'],['aufgabe','Aufgabe'],['termin','Termin'],['frist','Frist (Übersicht)'],['wichtig','Wichtig'],['umfrage','Umfrage (Telegram)'],['tabelle','Tabelle'],['stimmen','Stimmen']];
 function szToEdit(p){
   const art = (p.h!==undefined && !p.art) ? 'h' : (p.art || 'text');
   let raw = '';
   if(art==='h') raw = p.h || '';
   else if(art==='tabelle') raw = (Array.isArray(p.kopf)?['# '+p.kopf.join(' | ')]:[]).concat((p.rows||[]).map(r=>r.join(' | '))).join('\n');
   else if(art==='stimmen') raw = (p.t?['# '+p.t]:[]).concat((p.items||[]).map(v=>`${v.wer}: ${v.t}`)).join('\n');
+  else if(art==='umfrage') raw = [p.t||''].concat((p.optionen||[]).map(x=>'– '+x)).join('\n');
   else raw = [p.t||''].concat((p.sub||[]).map(x=>'– '+x)).join('\n');
-  return { art, raw, wer:p.wer||'', bis:p.bis||'', wann:p.wann||'', datum:toISO(p.datum||'')||'', erledigt:!!p.erledigt, link:p.link||'', hinweis:p.hinweis||'', id:p.id||'', klein:!!p.klein };
+  return { art, raw, wer:p.wer||'', bis:p.bis||'', wann:p.wann||'', datum:toISO(p.datum||'')||'', erledigt:!!p.erledigt, link:p.link||'', hinweis:p.hinweis||'', id:p.id||'', klein:!!p.klein, mehrfach:!!p.mehrfach, anonym:!!p.anonym };
 }
 function szFromEdit(e){
   const lines = String(e.raw||'').split('\n');
@@ -1388,6 +1502,7 @@ function szFromEdit(e){
   if(e.art==='aufgabe'){ if(e.bis.trim()) p.bis = e.bis.trim(); if(e.erledigt) p.erledigt = true; }
   if(e.art==='termin' && e.wann.trim()) p.wann = e.wann.trim();
   if(e.art==='frist') p.datum = e.datum;
+  if(e.art==='umfrage'){ p.optionen = p.sub || []; delete p.sub; if(e.mehrfach) p.mehrfach = true; if(e.anonym) p.anonym = true; }
   if(['text','aufgabe'].includes(e.art) && e.link.trim()) p.link = e.link.trim();
   if(e.hinweis.trim()) p.hinweis = e.hinweis.trim();
   if(e.id) p.id = e.id;
@@ -1398,19 +1513,20 @@ function szStartEdit(s){
   ui.szEdit = { id:s.id, titel:s.titel, datum:s.datum, beginn:s.beginn, ende:s.ende, anwesend:s.anwesend, protokollant:s.protokollant,
     tops: s.tops.map(t=>({ nr:String(t.nr??''), titel:t.titel||'', punkte:(t.punkte||[]).map(szToEdit) })) };
 }
-function szNeuerPunkt(){ return { art:'text', raw:'', wer:'', bis:'', wann:'', datum:'', erledigt:false, link:'', hinweis:'', id:'', klein:false }; }
+function szNeuerPunkt(){ return { art:'text', raw:'', wer:'', bis:'', wann:'', datum:'', erledigt:false, link:'', hinweis:'', id:'', klein:false, mehrfach:false, anonym:false }; }
 function szEditForm(E){
   const inp = (f, label, v, ph, type) => `<label class="sze-f"><span>${label}</span><input type="${type||'text'}" data-f="${f}" value="${escAttr(v)}" placeholder="${escAttr(ph||'')}"></label>`;
   const pt = (e, ti, pi, n) => {
     const ex = [];
     if(['aufgabe','termin','frist'].includes(e.art)) ex.push(inp('wer','Wer',e.wer));
+    if(e.art==='umfrage') ex.push(`<label class="sze-f chk"><input type="checkbox" data-f="mehrfach" ${e.mehrfach?'checked':''}><span>Mehrfachauswahl</span></label>`, `<label class="sze-f chk"><input type="checkbox" data-f="anonym" ${e.anonym?'checked':''}><span>anonym</span></label>`);
     if(e.art==='aufgabe') ex.push(inp('bis','Bis',e.bis,'z. B. 20.11.'), `<label class="sze-f chk"><input type="checkbox" data-f="erledigt" ${e.erledigt?'checked':''}><span>erledigt</span></label>`);
     if(e.art==='termin') ex.push(inp('wann','Wann',e.wann,'z. B. 30.10., 14 Uhr'));
     if(e.art==='frist') ex.push(inp('datum','Datum',e.datum,'','date'));
     const mehr = e.mehr || e.link || e.hinweis;
     if(mehr && ['text','aufgabe'].includes(e.art)) ex.push(inp('link','Link',e.link,'https://…'));
     if(mehr) ex.push(inp('hinweis','Hinweis',e.hinweis,'nur wenn etwas unklar ist'));
-    const ph = { h:'Zwischenüberschrift', tabelle:'Eine Zeile pro Tabellenzeile, Zellen mit | trennen.\nOptional als erste Zeile: # Kopf | Kopf', stimmen:'# Überschrift\nName: Meinung\nName: Meinung' }[e.art] || 'Text. Unterpunkte als neue Zeile mit – davor.';
+    const ph = { umfrage:'Frage\n– Antwort 1\n– Antwort 2 (bis zu 10)', h:'Zwischenüberschrift', tabelle:'Eine Zeile pro Tabellenzeile, Zellen mit | trennen.\nOptional als erste Zeile: # Kopf | Kopf', stimmen:'# Überschrift\nName: Meinung\nName: Meinung' }[e.art] || 'Text. Unterpunkte als neue Zeile mit – davor.';
     const rows = Math.max(e.art==='h'?1:2, Math.min(14, e.raw.split('\n').length + Math.floor(e.raw.length/95)));
     return `<div class="sze-pt art-${e.art}" data-ti="${ti}" data-pi="${pi}">
       <div class="sze-pt-head">
@@ -1476,6 +1592,7 @@ async function szSave(){
     const punkte = [];
     for(const e of t.punkte){
       if(e.art==='frist' && e.raw.trim() && !/^\d{4}-\d{2}-\d{2}$/.test(e.datum||'')){ showToast('Eine Frist hat noch kein Datum.', 4000); return; }
+      if(e.art==='umfrage' && e.raw.trim()){ const n = e.raw.split('\n').filter(l=>/^\s*[–\-•]\s+\S/.test(l)).length; if(n<2 || n>10){ showToast('Eine Umfrage braucht 2 bis 10 Antworten (je Zeile mit – davor).', 5000); return; } }
       const p = szFromEdit(e); if(p) punkte.push(p);
     }
     if(!t.titel.trim() && !punkte.length) continue;
@@ -1491,6 +1608,7 @@ async function szSave(){
       await protokoll('Protokoll bearbeitet', s.id);
       await refresh();
       if(await syncProtokollTodos()) await refresh();
+      if(await syncUmfragen()) await refresh();
     });
     ui.szEdit = null; renderContent(); showToast('Gespeichert');
   } catch(e){ showToast('Fehler: '+(e.message||e), 5000); }
@@ -2548,6 +2666,7 @@ document.addEventListener('click', async (ev)=>{
     else if(a==='goto-projekt'){ ui.projectId = el.dataset.pid; switchTab('projekte'); }
     else if(a==='sitzung-goto'){ ui.sitzung = el.dataset.id; ui.szEdit = null; ui.sitzungQ = ''; switchTab('protokolle'); }
     else if(a==='sitzung-edit' || a.startsWith('sze-')) await szAction(a, el);
+    else if(a==='umfrage-senden') await umfrageManuell(el.dataset.sid, el.dataset.pid);
     else if(a==='sitzung-open' && ui.szEdit){ showToast('Erst speichern oder abbrechen.'); }
     else if(a==='sitzung-open'){ ui.sitzung = el.dataset.id; renderContent(); const d=document.getElementById('sitzung-detail'); if(d && window.innerWidth<900) d.scrollIntoView({behavior:'smooth', block:'start'}); }
     else if(a==='sitzung-print'){ window.print(); }
@@ -2713,6 +2832,14 @@ function renderSetupForm(){
         <div class="field"><label>Adresse des Beleg-Helfers (Apps-Script-Web-App-URL, endet auf /exec)</label><input type="text" id="st-belegScript" value="${escAttr(st.belegScript||'')}" placeholder="https://script.google.com/macros/s/…/exec"></div>
         <div class="row-form"><button class="btn ghost" id="save-belegscript">Speichern</button></div>
 
+        <h3 style="margin-top:26px; font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--text-secondary);">Telegram-Umfragen</h3>
+        <p style="margin-top:4px;">Steht im Protokoll eine Umfrage, schickt die App sie über diesen Bot automatisch in die Gruppe. Token und Chat-ID liegen in der Tabelle (Stammdaten), nicht im Code.</p>
+        <div class="field"><label>Bot-Token (von @BotFather)</label><input type="password" id="st-telegramToken" value="${escAttr(st.telegramToken||'')}" placeholder="123456789:AA…" autocomplete="off"></div>
+        <div class="field"><label>Chat-ID der Gruppe</label><input type="text" id="st-telegramChatId" value="${escAttr(st.telegramChatId||'')}" placeholder="-100…"></div>
+        <div class="field"><label>Thema-ID (leer = General)</label><input type="text" id="st-telegramThreadId" value="${escAttr(st.telegramThreadId||'')}" placeholder="leer lassen für General"></div>
+        <label class="sze-f chk" style="text-transform:none; letter-spacing:0; font-size:14px; color:#fff; padding:0 0 12px;"><input type="checkbox" id="st-telegramAuto" ${st.telegramAuto==='aus'?'':'checked'}><span>Umfragen automatisch senden</span></label>
+        <div class="row-form"><button class="btn ghost" id="save-telegram">Speichern</button><button class="btn ghost" id="test-telegram">Verbindung testen</button></div>
+
         <h3 style="margin-top:26px; font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--text-secondary);">Mitglieder</h3>
         
         ${memberRows}
@@ -2751,6 +2878,29 @@ function renderSetupForm(){
       if(v) rows.push(['belegScript', v]);
       await withBusy('Speichert…', async ()=>{ await clearAndWrite('Stammdaten', rows); await refresh(); });
       showToast('Gespeichert'); renderSetupForm();
+    };
+    document.getElementById('save-telegram').onclick = async ()=>{
+      const keys = ['telegramToken','telegramChatId','telegramThreadId','telegramAuto'];
+      const neu = { telegramToken:val('st-telegramToken').trim(), telegramChatId:val('st-telegramChatId').trim(), telegramThreadId:val('st-telegramThreadId').trim(), telegramAuto: document.getElementById('st-telegramAuto').checked ? 'an' : 'aus' };
+      if(neu.telegramToken && !/^\d+:[\w-]{20,}$/.test(neu.telegramToken)){ showToast('Der Token sieht nicht richtig aus (Zahl:Buchstaben…).', 5000); return; }
+      const rows = Object.keys(state.stamm).filter(k=>!keys.includes(k)).map(k=>[k, state.stamm[k]]);
+      keys.forEach(k=>{ if(neu[k]) rows.push([k, neu[k]]); });
+      await withBusy('Speichert…', async ()=>{ await clearAndWrite('Stammdaten', rows); await refresh(); });
+      showToast('Gespeichert'); renderSetupForm();
+    };
+    document.getElementById('test-telegram').onclick = async ()=>{
+      const tok = val('st-telegramToken').trim(), chat = val('st-telegramChatId').trim();
+      if(!tok){ showToast('Token fehlt'); return; }
+      try {
+        const me_ = await (await fetch(`https://api.telegram.org/bot${encodeURIComponent(tok)}/getMe`)).json();
+        if(!me_.ok) throw new Error(me_.description||'Token ungültig');
+        let msg = 'Bot @'+me_.result.username+' erreichbar';
+        if(chat){
+          const ch = await (await fetch(`https://api.telegram.org/bot${encodeURIComponent(tok)}/getChat?chat_id=${encodeURIComponent(chat)}`)).json();
+          msg += ch.ok ? ' · Gruppe „'+(ch.result.title||chat)+'“ gefunden' : ' · Gruppe nicht gefunden: '+(ch.description||'');
+        }
+        showToast(msg, 5000);
+      } catch(e){ showToast('Fehler: '+(e.message||e), 5000); }
     };
     document.getElementById('add-member').onclick = async ()=>{
       const v = val('new-member-name').trim(); if(!v) return;
@@ -2805,6 +2955,7 @@ async function boot(){
     await ensureSheets();
     await refresh();
     try { if(await syncProtokollTodos()) await refresh(); } catch(e){ console.error('Protokoll-To-dos', e); }
+    try { if(await syncUmfragen()) await refresh(); } catch(e){ console.error('Umfragen', e); }
     renderApp();
   } catch(err){
     console.error(err);
