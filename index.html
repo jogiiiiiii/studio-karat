@@ -499,6 +499,48 @@ tr.clickable{cursor:pointer;}
 .sze-ex .sze-f.chk{flex:none; min-width:0;}
 .sze-bar{position:sticky; bottom:0; display:flex; gap:10px; align-items:center; flex-wrap:wrap; background:var(--petrol); border-top:1px solid var(--divide-strong); padding:14px 0 6px; margin-top:24px; z-index:5;}
 
+/* ============ PDF-Erzeugung (gleiches Layout wie Drucken) ============ */
+.pdf-holder{position:fixed; left:-10000px; top:0; width:700px;}
+.pdf-render{width:auto; background:#fff; color:#111; padding:0;
+  --bg:#fff; --text:#111; --text-secondary:#555; --text-tertiary:#888; --divide:#ddd; --divide-strong:#999; --surface2:#f4f4f4; --blue-bg:#fff; --orange-bg:#fff;}
+.pdf-render .sz-doc{width:auto; color:#111; background:#fff;}
+.pdf-render .sz-tools{display:none !important;}
+.pdf-render .pdf-head{display:flex; justify-content:space-between; font-family:'DM Mono',monospace; font-size:8pt; color:#888; border-bottom:1px solid #ddd; padding-bottom:2mm; margin-bottom:4mm;}
+.pdf-render table td, .pdf-render table th{color:#111; border-color:#ddd;}
+.pdf-render .sz-ustat button{display:none;}
+.pdf-render .sz-doc{border:none; padding:0; font-size:10pt; line-height:1.45;}
+.pdf-render .sz-doc .kick{color:#555;}
+.pdf-render .sz-doc h1{font-size:17pt; color:#111; margin:1mm 0 4mm;}
+.pdf-render .sz-meta{margin-bottom:6mm; font-size:9.5pt;}
+.pdf-render .sz-meta b{color:#111;}
+.pdf-render .sz-block{margin-bottom:7mm;}
+.pdf-render .sz-label{color:#666; border-bottom-color:#bbb; break-after:avoid; page-break-after:avoid;}
+.pdf-render .sz-agenda{break-inside:avoid; page-break-inside:avoid;}
+.pdf-render .sz-agenda > ol > li{font-size:10pt; padding:1mm 0;}
+.pdf-render .sz-agenda .nr{color:#111;}
+.pdf-render .sz-summary{border:1px solid #999; padding:4mm 5mm;}
+.pdf-render .sz-summary h3{color:#111; break-after:avoid; page-break-after:avoid;}
+.pdf-render .sz-summary li{font-size:9.5pt; padding:.6mm 0; break-inside:avoid;}
+.pdf-render .sz-top{border-top:1px solid #bbb; padding-top:4mm; margin-top:5mm;}
+.pdf-render .sz-top h2{color:#111; font-size:11pt;}
+.pdf-render .sz-top h2 .nr{color:#111;}
+.pdf-render .sz-body{padding-left:13mm;}
+.pdf-render .sz-keep,.pdf-render .sz-tag,.pdf-render .sz-voice,.pdf-render .sz-p,.pdf-render .sz-summary li,.pdf-render .sz-tbl tr,.pdf-render .sz-agenda li{break-inside:avoid; page-break-inside:avoid;}
+.pdf-render .sz-body h4{break-after:avoid; page-break-after:avoid; color:#333;}
+.pdf-render .sz-p,.pdf-render .sz-tag .txt{orphans:3; widows:3;}
+.pdf-render .sz-p{font-size:10pt; margin-bottom:2mm;}
+.pdf-render .sz-tag{padding:1.5mm 3mm; margin:2mm 0; font-size:10pt; border-left-width:2px;}
+.pdf-render .sz-tag.frist{border-left-color:#c4000b;}
+.pdf-render .sz-tag.frist .lab{background:none; color:#c4000b; border-color:#c4000b;}
+.pdf-render .sz-tag.beschluss{border-left-color:#111;}
+.pdf-render .sz-tag .lab,.pdf-render .sz-tag.aufgabe .lab{color:#111;}
+.pdf-render .sz-tag{background:none !important;}
+.pdf-render .sz-hint{color:#8a5a00; border-left-color:#8a5a00;}
+.pdf-render .sz-voice .n,.pdf-render .sz-who b,.pdf-render .sz-p a{color:#111;}
+.pdf-render .sz-tbl thead{display:table-header-group;}
+.pdf-render .sz-tbl table td,.pdf-render .sz-tbl table th{font-size:9.5pt; padding:1.2mm 2mm !important;}
+.pdf-render .sz-tbl{margin:2mm 0 3mm;}
+
 @media print{
   .sz-list, .sz-tools{display:none !important;}
   .sz-layout{display:block !important;}
@@ -587,6 +629,7 @@ const SHEET_DEFS = {
   Stammdaten: ['schluessel','wert'],
   Protokoll:  ['zeit','nutzer','aktion','id','vorher','nachher'],
   // Sitzungsprotokolle in bereinigter Form. Werden automatisch aus „_ Protokolle und Aufgaben“ übertragen.
+  Versand:    ['id','key','sitzungId','status','gesendetAm','gesendetVon','messageId','fehler'],
   Umfragen:   ['id','key','sitzungId','frage','optionen','status','gesendetAm','gesendetVon','messageId','fehler'],
   Sitzungen:  ['id','datum','titel','beginn','ende','anwesend','protokollant','inhalt','quelleTab','aktualisiertAm','version','todosVersion','todosUebernommen','bearbeitetAm','bearbeitetVon'],
 };
@@ -927,12 +970,13 @@ function normJournal(r){
 
 async function refresh(){
   const legacyPresent = LEGACY_SHEETS.filter(n=>sheetIdCache[n] !== undefined);
-  const [journal, projekte, konten, mitglieder, stamm, vermerke, todos, sitzungen, umfragen, ...legacy] = await Promise.all([
-    readSheet('Journal'), readSheet('Projekte'), readSheet('Konten'), readSheet('Mitglieder'), readSheet('Stammdaten'), readSheet('Mietvermerke'), readSheet('Todos'), readSheet('Sitzungen').catch(()=>[]), readSheet('Umfragen').catch(()=>[]),
+  const [journal, projekte, konten, mitglieder, stamm, vermerke, todos, sitzungen, umfragen, versand, ...legacy] = await Promise.all([
+    readSheet('Journal'), readSheet('Projekte'), readSheet('Konten'), readSheet('Mitglieder'), readSheet('Stammdaten'), readSheet('Mietvermerke'), readSheet('Todos'), readSheet('Sitzungen').catch(()=>[]), readSheet('Umfragen').catch(()=>[]), readSheet('Versand').catch(()=>[]),
     ...legacyPresent.map(n=>readSheet(n)),
   ]);
   state.journal = journal.map(normJournal);
   state.todos = (todos||[]).map(t=>Object.assign(t, { id:String(t.id), titel:String(t.titel||''), notiz:String(t.notiz||''), person:String(t.person||''), faellig: toISO(t.faellig), projektId:String(t.projektId||''), erledigt: truthy(t.erledigt), erledigtAm:String(t.erledigtAm||'') })).filter(t=>t.titel);
+  state.versand = (versand||[]).map(v=>Object.assign(v, { id:String(v.id||''), key:String(v.key||''), status:String(v.status||'') })).filter(v=>v.key);
   state.umfragen = (umfragen||[]).map(u=>Object.assign(u, { id:String(u.id||''), key:String(u.key||''), status:String(u.status||'') })).filter(u=>u.key);
   state.sitzungen = (sitzungen||[]).map(normSitzung).filter(Boolean).sort((a,b)=>b.datum.localeCompare(a.datum));
   state.lastRefresh = Date.now();
@@ -1443,17 +1487,156 @@ function renderProtokolle(){
       </div>
       <div class="sz-tools">
         <button class="btn ghost small" data-action="sitzung-edit">Bearbeiten</button>
-        <button class="btn ghost small" data-action="sitzung-print">Drucken / PDF</button>
+        <button class="btn ghost small" data-action="sitzung-print">Drucken</button>
+        <button class="btn ghost small" data-action="sitzung-pdf">PDF speichern</button>
+        <button class="btn ghost small" data-action="sitzung-tg">An Telegram</button>
         ${src?`<button class="btn ghost small" data-action="sitzung-src" data-url="${escAttr(src)}">Original im Sheet</button>`:''}
         <button class="btn ghost small" data-action="sitzung-reload" title="Neu laden">↻</button>
       </div>
-      ${szAgenda(s)}
+      ${szVersandHinweis(s)}
+      ${szDocBody(s)}
+    </article>
+  </div>`;
+}
+
+function szDocBody(s){
+  return `${szAgenda(s)}
       ${szSummary(s)}
       <section class="sz-block sz-protokoll"><div class="sz-label">Protokoll</div>
       ${s.tops.map(szTop).join('')}
-      </section>
-    </article>
-  </div>`;
+      </section>`;
+}
+
+// ---------- Protokoll als PDF (gleiches Layout wie Drucken) + Versand an Telegram ----------
+const HTML2PDF_URL = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';
+const PDF_TAGE = 7;   // neue Protokolle der letzten 7 Tage automatisch schicken
+let _h2p = null;
+function loadHtml2pdf(){
+  if(window.html2pdf) return Promise.resolve();
+  if(!_h2p) _h2p = new Promise((res, rej)=>{ const sc = document.createElement('script'); sc.src = HTML2PDF_URL; sc.onload = res; sc.onerror = ()=>{ _h2p = null; rej(new Error('PDF-Baustein konnte nicht geladen werden')); }; document.head.appendChild(sc); });
+  return _h2p;
+}
+function szPdfName(s){ return `Protokoll_${s.datum}_${String(s.titel||'Sitzung').replace(/[^\wäöüÄÖÜß-]+/g,'_').replace(/_+/g,'_').slice(0,60)}.pdf`; }
+async function szPdfBlob(s){
+  await loadHtml2pdf();
+  const prevCtx = szCtxId; szCtxId = s.id;
+  const zeit = [s.beginn, s.ende].filter(Boolean).join(' – ');
+  const wrap = document.createElement('div');
+  wrap.className = 'pdf-holder';
+  wrap.innerHTML = `<div class="pdf-render"><article class="sz-doc">
+    <div class="pdf-head"><span>STUDIO KARAT · Sitzungsprotokoll</span><span>${esc(deDate(s.datum))}</span></div>
+    <div class="kick">Sitzung · ${esc(szWochentag(s.datum))}, ${esc(deDate(s.datum))}</div>
+    <h1>${esc(s.titel)}</h1>
+    <div class="sz-meta">
+      ${zeit?`<span>Zeit</span><b>${esc(zeit)}</b>`:''}
+      ${s.anwesend?`<span>Anwesend</span><b>${esc(s.anwesend)}</b>`:''}
+      ${s.protokollant?`<span>Protokoll</span><b>${esc(s.protokollant)}</b>`:''}
+    </div>
+    ${szDocBody(s)}
+  </article></div>`;
+  szCtxId = prevCtx;
+  document.body.appendChild(wrap);
+  try {
+    if(document.fonts && document.fonts.ready) await document.fonts.ready;
+    return await window.html2pdf().set({
+      margin:[12,12,14,12], filename:szPdfName(s),
+      image:{ type:'jpeg', quality:0.92 },
+      html2canvas:{ scale:2, backgroundColor:'#ffffff', useCORS:true, logging:false },
+      jsPDF:{ unit:'mm', format:'a4', orientation:'portrait' },
+      pagebreak:{ mode:['css'], avoid:['.sz-keep','.sz-tag','.sz-voice','.sz-p','.sz-summary li','.sz-sgrp h3','.sz-agenda','.sz-tbl tr','.sz-label'] },
+    }).from(wrap.firstElementChild).outputPdf('blob');
+  } finally { wrap.remove(); }
+}
+function szCaption(s){
+  const items = szItems(s);
+  const auf = items.filter(p=>p.art==='aufgabe' && !p.erledigt).length, bes = items.filter(p=>p.art==='beschluss').length;
+  const fr = items.filter(p=>p.art==='frist' && toISO(p.datum||'')>=today());
+  const z = [`Protokoll vom ${deDate(s.datum)}: ${s.titel}`, ''];
+  const zahl = [bes?`${bes} Beschl${bes===1?'uss':'üsse'}`:'', auf?`${auf} offene Aufgabe${auf===1?'':'n'}`:''].filter(Boolean).join(' · ');
+  if(zahl) z.push(zahl);
+  fr.forEach(f=>z.push(`Frist ${deDate(toISO(f.datum))}: ${f.t}`));
+  z.push('', 'Alles auch in der App: '+location.origin+location.pathname);
+  return z.join('\n').slice(0,1000);
+}
+async function tgSendDocument(blob, filename, caption){
+  const c = tgConf();
+  const f = new FormData();
+  f.append('chat_id', c.chat);
+  if(c.thread) f.append('message_thread_id', c.thread);
+  f.append('document', blob, filename);
+  if(caption) f.append('caption', caption);
+  const r = await fetch(`https://api.telegram.org/bot${encodeURIComponent(c.token)}/sendDocument`, { method:'POST', body:f });
+  const j = await r.json().catch(()=>({ ok:false, description:'HTTP '+r.status }));
+  if(!j.ok) throw new Error(j.description || ('HTTP '+r.status));
+  return String(j.result && j.result.message_id || '');
+}
+function versandRow(sid){ return (state.versand||[]).find(v=>v.key==='pdf|'+sid); }
+function szVersandHinweis(s){
+  const v = versandRow(s.id);
+  if(v && v.status==='gesendet') return `<div class="sz-ustat ok" style="margin:-10px 0 20px;">PDF in Telegram gesendet · ${esc(deDate(String(v.gesendetAm).slice(0,10)))}</div>`;
+  if(v && v.status==='fehler') return `<div class="sz-ustat err" style="margin:-10px 0 20px;">PDF-Versand fehlgeschlagen: ${esc(v.fehler||'?')}</div>`;
+  return '';
+}
+// Reservieren → nachlesen → nur senden, wenn unser Eintrag der erste ist (wie bei den Umfragen)
+async function szPdfVersand(s, vorhandene){
+  let row = vorhandene;
+  if(!row){
+    row = { id:uid(), key:'pdf|'+s.id, sitzungId:s.id, status:'reserviert', gesendetAm:'', gesendetVon:me(), messageId:'', fehler:'' };
+    await appendRows('Versand', [row]);
+    const alle = await readSheet('Versand');
+    const erste = alle.find(v=>String(v.key)===row.key);
+    if(erste && String(erste.id)!==row.id) return false;
+  }
+  try {
+    const blob = await szPdfBlob(s);
+    const mid = await tgSendDocument(blob, szPdfName(s), szCaption(s));
+    Object.assign(row, { status:'gesendet', messageId:mid, gesendetAm:nowStamp(), gesendetVon:me(), fehler:'' });
+  } catch(e){
+    Object.assign(row, { status:'fehler', fehler:String(e.message||e).slice(0,200), gesendetVon:me() });
+  }
+  await updateRows('Versand', [clean(row)]);
+  return true;
+}
+async function syncProtokollPdfs(){
+  const c = tgConf();
+  if(!c.token || !c.chat || state.stamm.telegramPdf==='aus') return false;
+  const g = new Date(); g.setDate(g.getDate()-PDF_TAGE);
+  const grenze = `${g.getFullYear()}-${pad(g.getMonth()+1)}-${pad(g.getDate())}`;
+  let any = false;
+  for(const s of state.sitzungen||[]){
+    if(s.datum < grenze || versandRow(s.id) || s.tops.length < 2) continue;
+    if(await szPdfVersand(s)) any = true;
+  }
+  if(any) showToast('Protokoll als PDF in Telegram gesendet');
+  return any;
+}
+async function szPdfAction(a){
+  const s = state.sitzungen.find(x=>x.id===ui.sitzung); if(!s) return;
+  if(a==='sitzung-pdf'){
+    try { await withBusy('PDF wird erstellt…', async ()=>{
+      const blob = await szPdfBlob(s);
+      const url = URL.createObjectURL(blob); const link = document.createElement('a');
+      link.href = url; link.download = szPdfName(s); document.body.appendChild(link); link.click(); link.remove();
+      setTimeout(()=>URL.revokeObjectURL(url), 5000);
+    }); } catch(e){}
+    return;
+  }
+  const c = tgConf();
+  if(!c.token || !c.chat){ showToast('Erst in den Einstellungen einen Telegram-Bot hinterlegen.', 4000); return; }
+  const v = versandRow(s.id);
+  if(v && v.status==='gesendet' && !confirm('Dieses Protokoll ist schon in Telegram. Nochmal schicken?')) return;
+  try {
+    await withBusy('Sendet…', async ()=>{
+      if(v){ const neu = { id:uid(), key:'pdf|'+s.id+'|'+Date.now(), sitzungId:s.id, status:'reserviert', gesendetAm:'', gesendetVon:me(), messageId:'', fehler:'' };
+        if(v.status==='gesendet'){ await appendRows('Versand', [neu]); await szPdfVersand(s, neu); }
+        else await szPdfVersand(s, Object.assign({}, clean(v)));
+      } else await szPdfVersand(s);
+      await refresh();
+    });
+    const n = versandRow(s.id);
+    showToast(n && n.status==='gesendet' ? 'PDF in Telegram gesendet' : 'Versand fehlgeschlagen – Details oben im Protokoll', 4000);
+    renderContent();
+  } catch(e){}
 }
 
 // ---------- Bearbeiten ----------
@@ -2666,6 +2849,7 @@ document.addEventListener('click', async (ev)=>{
     else if(a==='goto-projekt'){ ui.projectId = el.dataset.pid; switchTab('projekte'); }
     else if(a==='sitzung-goto'){ ui.sitzung = el.dataset.id; ui.szEdit = null; ui.sitzungQ = ''; switchTab('protokolle'); }
     else if(a==='sitzung-edit' || a.startsWith('sze-')) await szAction(a, el);
+    else if(a==='sitzung-pdf' || a==='sitzung-tg') await szPdfAction(a);
     else if(a==='umfrage-senden') await umfrageManuell(el.dataset.sid, el.dataset.pid);
     else if(a==='sitzung-open' && ui.szEdit){ showToast('Erst speichern oder abbrechen.'); }
     else if(a==='sitzung-open'){ ui.sitzung = el.dataset.id; renderContent(); const d=document.getElementById('sitzung-detail'); if(d && window.innerWidth<900) d.scrollIntoView({behavior:'smooth', block:'start'}); }
@@ -2838,6 +3022,7 @@ function renderSetupForm(){
         <div class="field"><label>Chat-ID der Gruppe</label><input type="text" id="st-telegramChatId" value="${escAttr(st.telegramChatId||'')}" placeholder="-100…"></div>
         <div class="field"><label>Thema-ID (leer = General)</label><input type="text" id="st-telegramThreadId" value="${escAttr(st.telegramThreadId||'')}" placeholder="leer lassen für General"></div>
         <label class="sze-f chk" style="text-transform:none; letter-spacing:0; font-size:14px; color:#fff; padding:0 0 12px;"><input type="checkbox" id="st-telegramAuto" ${st.telegramAuto==='aus'?'':'checked'}><span>Umfragen automatisch senden</span></label>
+        <label class="sze-f chk" style="text-transform:none; letter-spacing:0; font-size:14px; color:#fff; padding:0 0 12px;"><input type="checkbox" id="st-telegramPdf" ${st.telegramPdf==='aus'?'':'checked'}><span>Neue Protokolle als PDF in die Gruppe schicken</span></label>
         <div class="row-form"><button class="btn ghost" id="save-telegram">Speichern</button><button class="btn ghost" id="test-telegram">Verbindung testen</button></div>
 
         <h3 style="margin-top:26px; font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--text-secondary);">Mitglieder</h3>
@@ -2880,8 +3065,8 @@ function renderSetupForm(){
       showToast('Gespeichert'); renderSetupForm();
     };
     document.getElementById('save-telegram').onclick = async ()=>{
-      const keys = ['telegramToken','telegramChatId','telegramThreadId','telegramAuto'];
-      const neu = { telegramToken:val('st-telegramToken').trim(), telegramChatId:val('st-telegramChatId').trim(), telegramThreadId:val('st-telegramThreadId').trim(), telegramAuto: document.getElementById('st-telegramAuto').checked ? 'an' : 'aus' };
+      const keys = ['telegramToken','telegramChatId','telegramThreadId','telegramAuto','telegramPdf'];
+      const neu = { telegramToken:val('st-telegramToken').trim(), telegramChatId:val('st-telegramChatId').trim(), telegramThreadId:val('st-telegramThreadId').trim(), telegramAuto: document.getElementById('st-telegramAuto').checked ? 'an' : 'aus', telegramPdf: document.getElementById('st-telegramPdf').checked ? 'an' : 'aus' };
       if(neu.telegramToken && !/^\d+:[\w-]{20,}$/.test(neu.telegramToken)){ showToast('Der Token sieht nicht richtig aus (Zahl:Buchstaben…).', 5000); return; }
       const rows = Object.keys(state.stamm).filter(k=>!keys.includes(k)).map(k=>[k, state.stamm[k]]);
       keys.forEach(k=>{ if(neu[k]) rows.push([k, neu[k]]); });
@@ -2956,6 +3141,7 @@ async function boot(){
     await refresh();
     try { if(await syncProtokollTodos()) await refresh(); } catch(e){ console.error('Protokoll-To-dos', e); }
     try { if(await syncUmfragen()) await refresh(); } catch(e){ console.error('Umfragen', e); }
+    try { if(await syncProtokollPdfs()) await refresh(); } catch(e){ console.error('Protokoll-PDF', e); }
     renderApp();
   } catch(err){
     console.error(err);
