@@ -434,6 +434,17 @@ table.mieten td.mname, table.mieten thead th:first-child, table.mieten tr.total 
 .sz-voice .n{font-weight:600; color:#fff;}
 @media(max-width:520px){ .sz-voice{grid-template-columns:1fr; gap:0;} }
 .sz-tbl{margin:8px 0 14px;}
+/* Lange Wörter (z. B. Komposita aus Grafiken) dürfen die Seite nicht breiter machen */
+.sz-p, .sz-tag .txt, .sz-voice span, .sz-tbl td, .sz-summary li span, .sz-top h2, .sz-body h4{overflow-wrap:anywhere;}
+/* Bilder im Protokoll: volle Breite, antippen = groß */
+.sz-bild{margin:10px 0 16px;}
+.sz-bild img{display:block; width:100%; height:auto; background:#fff; cursor:zoom-in; -webkit-tap-highlight-color:transparent;}
+.sz-bild .cap{font-size:12px; color:var(--text-tertiary); margin-top:5px;}
+.sz-bild .err{font-size:12.5px; color:var(--orange); border-left:2px solid var(--orange); padding-left:8px;}
+.lb{position:fixed; inset:0; z-index:9999; background:#0b0b0b; overflow:hidden; touch-action:none; -webkit-user-select:none; user-select:none;}
+.lb img{position:absolute; left:0; top:0; max-width:none; background:#fff; will-change:transform; transition:opacity .15s;}
+.lb-x{position:absolute; top:max(10px, env(safe-area-inset-top)); right:10px; z-index:2; width:44px; height:44px; border:1px solid rgba(255,255,255,.4); background:rgba(0,0,0,.5); color:#fff; font-size:22px; line-height:1; cursor:pointer;}
+.lb-tip{position:absolute; bottom:max(12px, env(safe-area-inset-bottom)); left:0; right:0; text-align:center; font-size:12px; color:rgba(255,255,255,.55); pointer-events:none;}
 .sz-tbl table td{font-size:13.5px; vertical-align:top;}
 .sz-tbl table td:first-child{white-space:nowrap; color:var(--text-secondary);}
 @media(max-width:520px){ .sz-tbl table td:first-child{white-space:normal;} }
@@ -561,7 +572,8 @@ tr.clickable{cursor:pointer;}
   .sz-top h2{color:#111; font-size:11pt;}
   .sz-top h2 .nr{color:#111;}
   .sz-body{padding-left:13mm;}
-  .sz-keep, .sz-tag, .sz-voice, .sz-p, .sz-summary li, .sz-tbl tr, .sz-agenda li{break-inside:avoid; page-break-inside:avoid;}
+  .sz-keep, .sz-tag, .sz-voice, .sz-p, .sz-summary li, .sz-tbl tr, .sz-agenda li, .sz-bild{break-inside:avoid; page-break-inside:avoid;}
+  .sz-bild img{cursor:default;}
   .sz-body h4{break-after:avoid; page-break-after:avoid; color:#333;}
   .sz-p, .sz-tag .txt{orphans:3; widows:3;}
   .sz-p{font-size:10pt; margin-bottom:2mm;}
@@ -1246,6 +1258,7 @@ async function umfrageManuell(sid, pid){
 // Punkt-Arten: {t} Text · {h} Zwischenüberschrift · {art:'beschluss'|'aufgabe'|'termin'|'wichtig', t, wer, bis, wann, erledigt}
 // {art:'frist', t, datum:'JJJJ-MM-TT', wer} → erscheint auf der Übersicht
 // {art:'stimmen', t, items:[{wer,t}]} · {art:'tabelle', kopf?, rows} · {link, t} · optional überall: sub[], hinweis, klein, id
+// {art:'bild', src, t} – src = https-URL oder „drive:<Datei-ID>“, t = Bildtitel (Alt-Text), optional unterschrift
 function normSitzung(r){
   let inhalt = null;
   try { inhalt = JSON.parse(String(r.inhalt||'')); } catch(e){ inhalt = null; }
@@ -1277,8 +1290,100 @@ function szWho(p){
 function daysUntil(iso){ return Math.round((new Date(iso+'T12:00:00') - new Date(today()+'T12:00:00'))/86400000); }
 function szInTagen(n){ return n===0 ? 'heute' : n===1 ? 'morgen' : n<0 ? `vor ${-n} Tag${n===-1?'':'en'}` : `in ${n} Tagen`; }
 const SZ_LABEL = { beschluss:'Beschluss', aufgabe:'Aufgabe', wichtig:'Wichtig' };
+// Drive-Bilder: erst über den öffentlichen Bild-Link (wenn die Datei per Link freigegeben ist),
+// sonst mit dem Google-Token der App laden (klappt, wenn die App Lesezugriff auf die Datei hat).
+function szBildSrc(src){
+  const m = String(src||'').match(/^drive:([\w-]+)$/);
+  return m ? { url:`https://lh3.googleusercontent.com/d/${m[1]}=w2400`, drive:m[1] } : { url:/^(https?:\/\/|data:image\/)/.test(src||'') ? src : '', drive:'' };
+}
+async function szBildFallback(img){
+  const id = img.dataset.drive;
+  if(!id || img.dataset.tried){ img.closest('.sz-bild')?.insertAdjacentHTML('beforeend', '<div class="err">Bild konnte nicht geladen werden.</div>'); img.remove(); return; }
+  img.dataset.tried = '1';
+  try {
+    const r = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?alt=media`, { headers:{ Authorization:'Bearer '+accessToken } });
+    if(!r.ok) throw new Error(r.status);
+    img.src = URL.createObjectURL(await r.blob());
+  } catch(e){ img.onerror = null; szBildFallback(img); }
+}
+function szBild(p){
+  const b = szBildSrc(p.src);
+  if(!b.url) return `<div class="sz-bild"><div class="err">Bild ohne gültige Quelle${p.t?': '+esc(p.t):''}</div></div>`;
+  return `<figure class="sz-bild" style="margin-left:0;margin-right:0"><img src="${escAttr(b.url)}" alt="${escAttr(p.t||'Bild')}" loading="lazy" referrerpolicy="no-referrer" data-action="sz-bild" ${b.drive?`data-drive="${escAttr(b.drive)}"`:''} onerror="szBildFallback(this)">${p.unterschrift?`<figcaption class="cap">${esc(p.unterschrift)}</figcaption>`:''}${szHint(p)}</figure>`;
+}
+// Vollbild: antippen schließt nicht versehentlich – nur ✕, Escape oder Wischen nach unten bei 1×.
+// Zwei Finger zoomen, ein Finger verschiebt, Doppeltipp = 2,5× / zurück. Querformat nutzt automatisch die ganze Breite.
+function szLightbox(src, alt){
+  const lb = document.createElement('div');
+  lb.className = 'lb';
+  lb.innerHTML = `<img alt="${escAttr(alt||'')}"><button class="lb-x" aria-label="Schließen">✕</button><div class="lb-tip">Zwei Finger zum Zoomen · Doppeltipp · Handy quer für mehr Platz</div>`;
+  const img = lb.querySelector('img'); img.src = src;
+  document.body.appendChild(lb);
+  const prevOverflow = document.body.style.overflow; document.body.style.overflow = 'hidden';
+  let sc = 1, tx = 0, ty = 0, bx = 0, by = 0, bw = 0, bh = 0;
+  const pts = new Map(); let start = null, lastTap = 0;
+  // Grundlage: Bild passend eingepasst (bx,by,bw,bh). Zoom/Verschiebung in Bildschirm-Koordinaten.
+  const fit = ()=>{
+    const W = lb.clientWidth, H = lb.clientHeight, nw = img.naturalWidth || W, nh = img.naturalHeight || H;
+    const f = Math.min(W/nw, H/nh); bw = nw*f; bh = nh*f; bx = (W-bw)/2; by = (H-bh)/2;
+    Object.assign(img.style, { width:bw+'px', height:bh+'px', left:bx+'px', top:by+'px', transformOrigin:`${-bx}px ${-by}px` });
+  };
+  const apply = ()=>{ img.style.transform = `translate(${tx}px,${ty}px) scale(${sc})`; };
+  const clamp = ()=>{
+    if(sc <= 1){ sc = 1; tx = 0; ty = 0; return; }
+    const W = lb.clientWidth, H = lb.clientHeight;
+    // horizontal
+    let l = bx*sc + tx, r = (bx+bw)*sc + tx;
+    if(bw*sc <= W) tx += W/2 - (l+r)/2; else { if(l > 0) tx -= l; if(r < W) tx += W - r; }
+    let t = by*sc + ty, b = (by+bh)*sc + ty;
+    if(bh*sc <= H) ty += H/2 - (t+b)/2; else { if(t > 0) ty -= t; if(b < H) ty += H - b; }
+  };
+  if(img.complete) fit(); else img.addEventListener('load', fit);
+  const zoomAt = (ns, cx, cy)=>{ ns = Math.max(1, Math.min(8, ns)); tx = cx - (cx - tx) * ns / sc; ty = cy - (cy - ty) * ns / sc; sc = ns; clamp(); apply(); };
+  const close = ()=>{ lb.remove(); document.body.style.overflow = prevOverflow; window.removeEventListener('keydown', onKey); window.removeEventListener('resize', onResize); };
+  const onKey = e=>{ if(e.key==='Escape') close(); };
+  const onResize = ()=>{ sc = 1; tx = ty = 0; fit(); apply(); };
+  window.addEventListener('keydown', onKey); window.addEventListener('resize', onResize);
+  lb.querySelector('.lb-x').addEventListener('click', e=>{ e.stopPropagation(); close(); });
+  lb.addEventListener('wheel', e=>{ e.preventDefault(); zoomAt(sc * (e.deltaY < 0 ? 1.15 : 1/1.15), e.clientX, e.clientY); }, { passive:false });
+  lb.addEventListener('pointerdown', e=>{
+    if(e.target.closest('.lb-x')) return;
+    const tip = lb.querySelector('.lb-tip'); if(tip) tip.remove();
+    lb.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x:e.clientX, y:e.clientY });
+    if(pts.size === 1){
+      const now = Date.now();
+      if(now - lastTap < 300){ zoomAt(sc > 1.05 ? 1 : 2.5, e.clientX, e.clientY); lastTap = 0; }
+      else lastTap = now;
+    }
+    const a = [...pts.values()];
+    start = { sc, tx, ty, a, d: a.length > 1 ? Math.hypot(a[0].x-a[1].x, a[0].y-a[1].y) : 0,
+              cx: a.reduce((s,p)=>s+p.x,0)/a.length, cy: a.reduce((s,p)=>s+p.y,0)/a.length };
+  });
+  lb.addEventListener('pointermove', e=>{
+    if(!pts.has(e.pointerId) || !start) return;
+    pts.set(e.pointerId, { x:e.clientX, y:e.clientY });
+    const a = [...pts.values()];
+    const cx = a.reduce((s,p)=>s+p.x,0)/a.length, cy = a.reduce((s,p)=>s+p.y,0)/a.length;
+    if(a.length > 1 && start.d){
+      const ns = Math.max(1, Math.min(8, start.sc * Math.hypot(a[0].x-a[1].x, a[0].y-a[1].y) / start.d));
+      sc = ns; tx = cx - (start.cx - start.tx) * ns / start.sc; ty = cy - (start.cy - start.ty) * ns / start.sc;
+    } else if(sc > 1){ tx = start.tx + (cx - start.cx); ty = start.ty + (cy - start.cy); }
+    else { ty = cy - start.cy; img.style.opacity = String(Math.max(.3, 1 - Math.abs(ty)/400)); img.style.transform = `translate(0px,${ty}px)`; return; }
+    clamp(); apply();
+  });
+  const up = e=>{
+    pts.delete(e.pointerId);
+    if(sc <= 1 && start && !start.d && Math.abs(ty) > 120){ close(); return; }
+    if(sc <= 1){ ty = 0; img.style.opacity = '1'; apply(); }
+    const a = [...pts.values()];
+    start = a.length ? { sc, tx, ty, a, d: a.length > 1 ? Math.hypot(a[0].x-a[1].x, a[0].y-a[1].y) : 0,
+              cx: a.reduce((s,p)=>s+p.x,0)/a.length, cy: a.reduce((s,p)=>s+p.y,0)/a.length } : null;
+  };
+  lb.addEventListener('pointerup', up); lb.addEventListener('pointercancel', up);
+}
 function szPunkt(p){
   if(p.h) return `<h4>${esc(p.h)}</h4>`;
+  if(p.art === 'bild') return szBild(p);
   if(p.art === 'tabelle'){
     const rows = Array.isArray(p.rows) ? p.rows : [];
     const head = Array.isArray(p.kopf) ? `<thead><tr>${p.kopf.map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead>` : '';
@@ -1543,7 +1648,7 @@ async function szPdfBlob(s){
       image:{ type:'jpeg', quality:0.92 },
       html2canvas:{ scale:2, backgroundColor:'#ffffff', useCORS:true, logging:false },
       jsPDF:{ unit:'mm', format:'a4', orientation:'portrait' },
-      pagebreak:{ mode:['css'], avoid:['.sz-keep','.sz-tag','.sz-voice','.sz-p','.sz-summary li','.sz-sgrp h3','.sz-agenda','.sz-tbl tr','.sz-label'] },
+      pagebreak:{ mode:['css'], avoid:['.sz-keep','.sz-tag','.sz-voice','.sz-p','.sz-summary li','.sz-sgrp h3','.sz-agenda','.sz-tbl tr','.sz-label','.sz-bild'] },
     }).from(wrap.firstElementChild).outputPdf('blob');
   } finally { wrap.remove(); }
 }
@@ -1640,7 +1745,7 @@ async function szPdfAction(a){
 }
 
 // ---------- Bearbeiten ----------
-const SZ_ARTEN = [['text','Text'],['h','Überschrift'],['beschluss','Beschluss'],['aufgabe','Aufgabe'],['termin','Termin'],['frist','Frist (Übersicht)'],['wichtig','Wichtig'],['umfrage','Umfrage (Telegram)'],['tabelle','Tabelle'],['stimmen','Stimmen']];
+const SZ_ARTEN = [['text','Text'],['h','Überschrift'],['beschluss','Beschluss'],['aufgabe','Aufgabe'],['termin','Termin'],['frist','Frist (Übersicht)'],['wichtig','Wichtig'],['umfrage','Umfrage (Telegram)'],['tabelle','Tabelle'],['stimmen','Stimmen'],['bild','Bild']];
 function szToEdit(p){
   const art = (p.h!==undefined && !p.art) ? 'h' : (p.art || 'text');
   let raw = '';
@@ -1648,6 +1753,7 @@ function szToEdit(p){
   else if(art==='tabelle') raw = (Array.isArray(p.kopf)?['# '+p.kopf.join(' | ')]:[]).concat((p.rows||[]).map(r=>r.join(' | '))).join('\n');
   else if(art==='stimmen') raw = (p.t?['# '+p.t]:[]).concat((p.items||[]).map(v=>`${v.wer}: ${v.t}`)).join('\n');
   else if(art==='umfrage') raw = [p.t||''].concat((p.optionen||[]).map(x=>'– '+x)).join('\n');
+  else if(art==='bild') raw = [p.src||'', p.t||''].concat(p.unterschrift?['– '+p.unterschrift]:[]).join('\n');
   else raw = [p.t||''].concat((p.sub||[]).map(x=>'– '+x)).join('\n');
   return { art, raw, wer:p.wer||'', bis:p.bis||'', wann:p.wann||'', datum:toISO(p.datum||'')||'', erledigt:!!p.erledigt, link:p.link||'', hinweis:p.hinweis||'', id:p.id||'', klein:!!p.klein, mehrfach:!!p.mehrfach, anonym:!!p.anonym };
 }
@@ -1662,6 +1768,16 @@ function szFromEdit(e){
     });
     if(!rows.length) return null;
     const p = { art:'tabelle', rows }; if(kopf) p.kopf = kopf; return p;
+  }
+  if(e.art==='bild'){
+    const L = lines.map(l=>l.trim()).filter(Boolean);
+    if(!L.length) return null;
+    const p = { art:'bild', src:L[0] };
+    const rest = L.slice(1), cap = rest.find(l=>/^[–\-•]\s+/.test(l)), tt = rest.filter(l=>l!==cap).join(' ');
+    if(tt) p.t = tt;
+    if(cap) p.unterschrift = cap.replace(/^[–\-•]\s+/,'');
+    if(e.hinweis.trim()) p.hinweis = e.hinweis.trim();
+    return p;
   }
   if(e.art==='stimmen'){
     let t = ''; const items = [];
@@ -1709,7 +1825,7 @@ function szEditForm(E){
     const mehr = e.mehr || e.link || e.hinweis;
     if(mehr && ['text','aufgabe'].includes(e.art)) ex.push(inp('link','Link',e.link,'https://…'));
     if(mehr) ex.push(inp('hinweis','Hinweis',e.hinweis,'nur wenn etwas unklar ist'));
-    const ph = { umfrage:'Frage\n– Antwort 1\n– Antwort 2 (bis zu 10)', h:'Zwischenüberschrift', tabelle:'Eine Zeile pro Tabellenzeile, Zellen mit | trennen.\nOptional als erste Zeile: # Kopf | Kopf', stimmen:'# Überschrift\nName: Meinung\nName: Meinung' }[e.art] || 'Text. Unterpunkte als neue Zeile mit – davor.';
+    const ph = { umfrage:'Frage\n– Antwort 1\n– Antwort 2 (bis zu 10)', h:'Zwischenüberschrift', tabelle:'Eine Zeile pro Tabellenzeile, Zellen mit | trennen.\nOptional als erste Zeile: # Kopf | Kopf', bild:'Erste Zeile: Bild-Link (https://…) oder drive:Datei-ID\nZweite Zeile: Titel\n– optional Bildunterschrift', stimmen:'# Überschrift\nName: Meinung\nName: Meinung' }[e.art] || 'Text. Unterpunkte als neue Zeile mit – davor.';
     const rows = Math.max(e.art==='h'?1:2, Math.min(14, e.raw.split('\n').length + Math.floor(e.raw.length/95)));
     return `<div class="sze-pt art-${e.art}" data-ti="${ti}" data-pi="${pi}">
       <div class="sze-pt-head">
@@ -2850,6 +2966,7 @@ document.addEventListener('click', async (ev)=>{
     else if(a==='sitzung-goto'){ ui.sitzung = el.dataset.id; ui.szEdit = null; ui.sitzungQ = ''; switchTab('protokolle'); }
     else if(a==='sitzung-edit' || a.startsWith('sze-')) await szAction(a, el);
     else if(a==='sitzung-pdf' || a==='sitzung-tg') await szPdfAction(a);
+    else if(a==='sz-bild'){ if(el.currentSrc || el.src) szLightbox(el.currentSrc || el.src, el.alt); }
     else if(a==='umfrage-senden') await umfrageManuell(el.dataset.sid, el.dataset.pid);
     else if(a==='sitzung-open' && ui.szEdit){ showToast('Erst speichern oder abbrechen.'); }
     else if(a==='sitzung-open'){ ui.sitzung = el.dataset.id; renderContent(); const d=document.getElementById('sitzung-detail'); if(d && window.innerWidth<900) d.scrollIntoView({behavior:'smooth', block:'start'}); }
