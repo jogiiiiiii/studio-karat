@@ -643,6 +643,8 @@ const SHEET_DEFS = {
   // Sitzungsprotokolle in bereinigter Form. Werden automatisch aus „_ Protokolle und Aufgaben“ übertragen.
   Versand:    ['id','key','sitzungId','status','gesendetAm','gesendetVon','messageId','fehler'],
   Umfragen:   ['id','key','sitzungId','frage','optionen','status','gesendetAm','gesendetVon','messageId','fehler'],
+  // Wer hat sich wann angemeldet. Eine Zeile pro Browser-Sitzung (Neuladen zählt nicht neu).
+  Logins:     ['zeit','email','name','geraet'],
   Sitzungen:  ['id','datum','titel','beginn','ende','anwesend','protokollant','inhalt','quelleTab','aktualisiertAm','version','todosVersion','todosUebernommen','bearbeitetAm','bearbeitetVon'],
 };
 // Alte Tabs (bis Okt. 2026). Werden nur noch gelesen – für die einmalige Übernahme ins Journal.
@@ -982,8 +984,9 @@ function normJournal(r){
 
 async function refresh(){
   const legacyPresent = LEGACY_SHEETS.filter(n=>sheetIdCache[n] !== undefined);
-  const [journal, projekte, konten, mitglieder, stamm, vermerke, todos, sitzungen, umfragen, versand, ...legacy] = await Promise.all([
+  const [journal, projekte, konten, mitglieder, stamm, vermerke, todos, sitzungen, umfragen, versand, logins, ...legacy] = await Promise.all([
     readSheet('Journal'), readSheet('Projekte'), readSheet('Konten'), readSheet('Mitglieder'), readSheet('Stammdaten'), readSheet('Mietvermerke'), readSheet('Todos'), readSheet('Sitzungen').catch(()=>[]), readSheet('Umfragen').catch(()=>[]), readSheet('Versand').catch(()=>[]),
+    readSheet('Logins').catch(()=>[]),
     ...legacyPresent.map(n=>readSheet(n)),
   ]);
   state.journal = journal.map(normJournal);
@@ -991,6 +994,7 @@ async function refresh(){
   state.versand = (versand||[]).map(v=>Object.assign(v, { id:String(v.id||''), key:String(v.key||''), status:String(v.status||'') })).filter(v=>v.key);
   state.umfragen = (umfragen||[]).map(u=>Object.assign(u, { id:String(u.id||''), key:String(u.key||''), status:String(u.status||'') })).filter(u=>u.key);
   state.sitzungen = (sitzungen||[]).map(normSitzung).filter(Boolean).sort((a,b)=>b.datum.localeCompare(a.datum));
+  state.logins = (logins||[]).map(l=>({ zeit:String(l.zeit||''), email:String(l.email||'').trim(), name:String(l.name||''), geraet:String(l.geraet||'') })).filter(l=>l.email && l.zeit);
   state.lastRefresh = Date.now();
   state.projects = {}; state.projectOrder = [];
   projekte.forEach(p=>{ p.id = String(p.id); p.budget = num(p.budget); state.projects[p.id] = p; state.projectOrder.push(p.id); });
@@ -3142,6 +3146,9 @@ function renderSetupForm(){
         <label class="sze-f chk" style="text-transform:none; letter-spacing:0; font-size:14px; color:#fff; padding:0 0 12px;"><input type="checkbox" id="st-telegramPdf" ${st.telegramPdf==='aus'?'':'checked'}><span>Neue Protokolle als PDF in die Gruppe schicken</span></label>
         <div class="row-form"><button class="btn ghost" id="save-telegram">Speichern</button><button class="btn ghost" id="test-telegram">Verbindung testen</button></div>
 
+        <h3 style="margin-top:26px; font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--text-secondary);">Logins</h3>
+        ${loginStatsHTML()}
+
         <h3 style="margin-top:26px; font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--text-secondary);">Mitglieder</h3>
         
         ${memberRows}
@@ -3255,6 +3262,7 @@ async function boot(){
     try { await getSheetMeta(); }
     catch(e){ if(e.status === 403 || e.status === 404){ renderGrantSheet(); return; } throw e; }
     await ensureSheets();
+    await logLogin();
     await refresh();
     try { if(await syncProtokollTodos()) await refresh(); } catch(e){ console.error('Protokoll-To-dos', e); }
     try { if(await syncUmfragen()) await refresh(); } catch(e){ console.error('Umfragen', e); }
@@ -3264,6 +3272,42 @@ async function boot(){
     console.error(err);
     document.getElementById('page').innerHTML = `<div class="setup-card"><h2>Fehler beim Laden</h2><p>${esc(err.message||err)}</p><button class="btn" onclick="location.reload()">Neu laden</button></div>`;
   }
+}
+
+// ============ Login-Log ============
+async function logLogin(){
+  const email = me();
+  if(!email) return;
+  const key = 'karatLogin:'+email;
+  try { if(sessionStorage.getItem(key)) return; } catch(e){}
+  try {
+    const ua = navigator.userAgent || '';
+    const geraet = /iPad|Tablet/i.test(ua) ? 'Tablet' : /iPhone|Android.*Mobile|Mobile/i.test(ua) ? 'Handy' : 'Desktop';
+    const d = new Date(), z = n=>String(n).padStart(2,'0');
+    const zeit = `${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`;
+    await appendRows('Logins', [{ zeit, email, name: (userInfo && userInfo.name) || '', geraet }]);
+    try { sessionStorage.setItem(key, '1'); } catch(e){}
+  } catch(e){ console.error('Login-Log', e); }
+}
+function loginStatsHTML(){
+  const rows = (state.logins||[]);
+  if(!rows.length) return '<p style="margin-top:4px;">Noch keine Logins erfasst.</p>';
+  const now = Date.now(), d30 = 30*864e5;
+  const by = {};
+  rows.forEach(r=>{
+    const k = r.email; if(!by[k]) by[k] = { email:k, name:r.name, n:0, n30:0, last:'', geraete:{} };
+    const b = by[k]; b.n++; if(r.name) b.name = r.name;
+    const t = Date.parse(r.zeit.replace(' ','T')); if(!isNaN(t) && now-t < d30) b.n30++;
+    if(r.zeit > b.last) b.last = r.zeit;
+    if(r.geraet) b.geraete[r.geraet] = 1;
+  });
+  const list = Object.values(by).sort((a,b)=>b.last.localeCompare(a.last));
+  const fmt = z => z ? deDate(z.slice(0,10)) + ' ' + z.slice(11,16) : '—';
+  return `<p style="margin-top:4px;">Eine Zeile pro Sitzung. Rohdaten im Tab „Logins“ der Tabelle.</p>
+    <div style="overflow-x:auto;"><table style="width:100%; border-collapse:collapse; font-size:13px;">
+      <thead><tr style="text-align:left; color:var(--text-secondary);"><th style="padding:6px 8px 6px 0;">Wer</th><th style="padding:6px 8px;">Gesamt</th><th style="padding:6px 8px;">30 Tage</th><th style="padding:6px 8px;">Zuletzt</th><th style="padding:6px 0 6px 8px;">Geräte</th></tr></thead>
+      <tbody>${list.map(b=>`<tr style="border-top:1px solid rgba(255,255,255,.08);"><td style="padding:6px 8px 6px 0;">${esc(b.name||b.email.split('@')[0])}<br><span style="color:var(--text-secondary); font-size:11px;">${esc(b.email)}</span></td><td style="padding:6px 8px;">${b.n}</td><td style="padding:6px 8px;">${b.n30}</td><td style="padding:6px 8px; white-space:nowrap;">${esc(fmt(b.last))}</td><td style="padding:6px 0 6px 8px;">${esc(Object.keys(b.geraete).join(', '))}</td></tr>`).join('')}</tbody>
+    </table></div>`;
 }
 
 renderSetupOrSignIn();
